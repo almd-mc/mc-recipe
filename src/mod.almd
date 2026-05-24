@@ -1,0 +1,155 @@
+// Minecraft crafting recipes for 1.21.1.
+// Reference: https://minecraft.wiki/w/Crafting
+//
+// Corresponds to PrismarineJS/prismarine-recipe.
+//
+// Usage:
+//   import mc_recipe
+//   let recipes = mc_recipe.find_by_output(830)  // diamond pickaxe
+
+// --- Types ---
+
+type RecipeType = | Shaped | Shapeless | Smelting | Stonecutting
+
+type Ingredient = {
+  item_id: Int,
+  count: Int,
+}
+
+type Recipe = {
+  output_id: Int,
+  output_count: Int,
+  recipe_type: RecipeType,
+  ingredients: List[Ingredient],
+}
+
+// --- Recipe database (common subset) ---
+
+fn all_recipes() -> List[Recipe] = [
+  // Planks from logs
+  { output_id: 13, output_count: 4, recipe_type: Shapeless, ingredients: [{ item_id: 52, count: 1 }] },
+  // Sticks from planks
+  { output_id: 825, output_count: 4, recipe_type: Shaped, ingredients: [{ item_id: 13, count: 2 }] },
+  // Crafting table
+  { output_id: 155, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 13, count: 4 }] },
+  // Wooden pickaxe
+  { output_id: 827, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 13, count: 3 }, { item_id: 825, count: 2 }] },
+  // Stone pickaxe
+  { output_id: 828, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 14, count: 3 }, { item_id: 825, count: 2 }] },
+  // Iron pickaxe
+  { output_id: 829, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 798, count: 3 }, { item_id: 825, count: 2 }] },
+  // Diamond pickaxe
+  { output_id: 830, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 802, count: 3 }, { item_id: 825, count: 2 }] },
+  // Wooden sword
+  { output_id: 831, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 13, count: 2 }, { item_id: 825, count: 1 }] },
+  // Furnace
+  { output_id: 156, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 14, count: 8 }] },
+  // Torch
+  { output_id: 283, output_count: 4, recipe_type: Shaped, ingredients: [{ item_id: 263, count: 1 }, { item_id: 825, count: 1 }] },
+  // Iron ingot from smelting
+  { output_id: 798, output_count: 1, recipe_type: Smelting, ingredients: [{ item_id: 40, count: 1 }] },
+  // Gold ingot from smelting
+  { output_id: 799, output_count: 1, recipe_type: Smelting, ingredients: [{ item_id: 39, count: 1 }] },
+  // Bread
+  { output_id: 851, output_count: 1, recipe_type: Shaped, ingredients: [{ item_id: 869, count: 3 }] },
+]
+
+// --- Lookup ---
+
+fn find_by_output(output_id: Int) -> List[Recipe] =
+  list.filter(all_recipes(), (r) => r.output_id == output_id)
+
+fn find_by_type(recipe_type: RecipeType) -> List[Recipe] =
+  list.filter(all_recipes(), (r) => r.recipe_type == recipe_type)
+
+fn requires_item(recipe: Recipe, item_id: Int) -> Bool =
+  list.any(recipe.ingredients, (i) => i.item_id == item_id)
+
+fn total_ingredients(recipe: Recipe) -> Int =
+  list.sum(list.map(recipe.ingredients, (i) => i.count))
+
+fn can_craft(recipe: Recipe, available: List[{ item_id: Int, count: Int }]) -> Bool = {
+  var craftable = true
+  for ing in recipe.ingredients {
+    var have = 0
+    for a in available {
+      if a.item_id == ing.item_id then { have = have + a.count } else { () }
+    }
+    if have < ing.count then { craftable = false } else { () }
+  }
+  craftable
+}
+
+// --- Tests ---
+
+test "find diamond pickaxe" {
+  let recipes = find_by_output(830)
+  assert_eq(list.length(recipes), 1)
+  match list.first(recipes) {
+    some(r) => {
+      assert_eq(r.output_count, 1)
+      assert_eq(list.length(r.ingredients), 2)
+    },
+    none => assert(false),
+  }
+}
+
+test "find smelting recipes" {
+  let recipes = find_by_type(Smelting)
+  assert_eq(list.length(recipes), 2)
+}
+
+test "find_by_output missing" {
+  assert_eq(list.length(find_by_output(99999)), 0)
+}
+
+test "requires_item" {
+  let recipes = find_by_output(830)
+  match list.first(recipes) {
+    some(r) => {
+      assert(requires_item(r, 802))
+      assert(requires_item(r, 825))
+      assert(not requires_item(r, 1))
+    },
+    none => assert(false),
+  }
+}
+
+test "total_ingredients" where [
+  "diamond pickaxe" [id = 830, want = 5],
+  "crafting table"  [id = 155, want = 4],
+  "furnace"         [id = 156, want = 8],
+  "sticks"          [id = 825, want = 2],
+] {
+  match list.first(find_by_output(id)) {
+    some(r) => assert_eq(total_ingredients(r), want),
+    none => assert(false),
+  }
+}
+
+test "can_craft - enough materials" {
+  let recipe = list.first(find_by_output(827)) ?? { output_id: 0, output_count: 0, recipe_type: Shaped, ingredients: [] }
+  assert(can_craft(recipe, [{ item_id: 13, count: 10 }, { item_id: 825, count: 5 }]))
+}
+
+test "can_craft - not enough" {
+  let recipe = list.first(find_by_output(827)) ?? { output_id: 0, output_count: 0, recipe_type: Shaped, ingredients: [] }
+  assert(not can_craft(recipe, [{ item_id: 13, count: 1 }, { item_id: 825, count: 5 }]))
+}
+
+test "can_craft - missing item" {
+  let recipe = list.first(find_by_output(827)) ?? { output_id: 0, output_count: 0, recipe_type: Shaped, ingredients: [] }
+  assert(not can_craft(recipe, [{ item_id: 13, count: 10 }]))
+}
+
+test "output counts" where [
+  "planks" [id = 13, want = 4],
+  "sticks" [id = 825, want = 4],
+  "torch"  [id = 283, want = 4],
+  "pickaxe" [id = 830, want = 1],
+] {
+  match list.first(find_by_output(id)) {
+    some(r) => assert_eq(r.output_count, want),
+    none => assert(false),
+  }
+}
